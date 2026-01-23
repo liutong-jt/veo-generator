@@ -1,10 +1,13 @@
 import { useState, useEffect } from 'react'
-import { History as HistoryIcon, Video, Image, Star, Trash2, Search, Filter, X, Eye, Download } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { History as HistoryIcon, Search } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useToast } from '@/components/ui/use-toast'
-import { api, getStaticUrl, type Generation } from '@/lib/api'
-import { cn } from '@/lib/utils'
+import { api, type Generation } from '@/lib/api'
+import GenerationCard from '@/components/GenerationCard'
+import GenerationDetailModal from '@/components/GenerationDetailModal'
+import { formatDateShanghai } from '@/lib/datetime'
 
 interface HistoryProps {
   apiKey: string
@@ -17,21 +20,27 @@ export default function History({ apiKey: _ }: HistoryProps) {
   const [typeFilter, setTypeFilter] = useState<string>('all')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [search, setSearch] = useState('')
+  const [startAt, setStartAt] = useState('')
+  const [endAt, setEndAt] = useState('')
   const [page, setPage] = useState(1)
   const [total, setTotal] = useState(0)
   const [selectedGen, setSelectedGen] = useState<Generation | null>(null)
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Generation | null>(null)
+  const [deleteSourceFiles, setDeleteSourceFiles] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const pageSize = 12
 
   useEffect(() => {
     loadHistory()
-  }, [typeFilter, statusFilter, page])
+  }, [typeFilter, statusFilter, startAt, endAt, page])
 
   const loadHistory = async () => {
     setLoading(true)
     try {
       const params: any = {
         page,
-        page_size: pageSize,
+        pageSize,
       }
       if (typeFilter !== 'all') {
         params.type = typeFilter
@@ -41,6 +50,13 @@ export default function History({ apiKey: _ }: HistoryProps) {
       }
       if (search) {
         params.search = search
+      }
+
+      if (startAt) {
+        params.startAt = startAt
+      }
+      if (endAt) {
+        params.endAt = endAt
       }
 
       const response = await api.getHistory(params)
@@ -72,31 +88,69 @@ export default function History({ apiKey: _ }: HistoryProps) {
     }
   }
 
-  const handleDelete = async (id: string) => {
-    if (!confirm('确定要删除这条记录吗？')) return
+  const handleDelete = async (gen: Generation) => {
+    setDeleteTarget(gen)
+    setDeleteSourceFiles(false)
+  }
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return
+    if (deleting) return
+    setDeleting(true)
 
     try {
-      await api.deleteHistory(id)
-      setGenerations(prev => prev.filter(g => g.id !== id))
+      const gen = deleteTarget
+
+      if (deleteSourceFiles) {
+        const candidates = [gen.result_path, gen.thumbnail_path, ...(gen.reference_images || [])]
+        for (const p of candidates) {
+          if (!p) continue
+          await api.deleteLocalFile(p)
+        }
+      }
+
+      await api.deleteHistory(gen.id)
+      setGenerations(prev => prev.filter(g => g.id !== gen.id))
+      setDeleteTarget(null)
       toast({
         title: '删除成功',
       })
-    } catch (error) {
+    } catch (error: any) {
       toast({
         title: '删除失败',
+        description: error?.message || '未知错误',
         variant: 'destructive',
       })
+    } finally {
+      setDeleting(false)
     }
   }
 
-  const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr)
-    return date.toLocaleString('zh-CN', {
+  const formatDate = (dateStr: string) =>
+    formatDateShanghai(dateStr, {
       month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
     })
+
+  const handleSaveAs = async (filePath: string | undefined, type: string, suggestedName?: string) => {
+    if (!filePath) return
+    try {
+      const res = await api.saveFileAs(filePath, suggestedName)
+      if (res.success && !res.canceled) {
+        toast({
+          title: '下载成功',
+          description: type === 'video' ? '视频已保存' : '图片已保存',
+        })
+      }
+    } catch (error: any) {
+      toast({
+        title: '下载失败',
+        description: error?.message || '未知错误',
+        variant: 'destructive',
+      })
+    }
   }
 
   const totalPages = Math.ceil(total / pageSize)
@@ -114,7 +168,6 @@ export default function History({ apiKey: _ }: HistoryProps) {
       {/* 过滤器 */}
       <div className="flex flex-wrap gap-4">
         <div className="flex items-center gap-2">
-          <Filter className="h-4 w-4 text-muted-foreground" />
           <Select value={typeFilter} onValueChange={setTypeFilter}>
             <SelectTrigger className="w-28">
               <SelectValue placeholder="类型" />
@@ -140,6 +193,24 @@ export default function History({ apiKey: _ }: HistoryProps) {
         </Select>
 
         <div className="flex-1 flex gap-2">
+          <input
+            type="datetime-local"
+            value={startAt}
+            onChange={(e) => {
+              setStartAt(e.target.value)
+              setPage(1)
+            }}
+            className="h-10 px-3 border rounded-md bg-background"
+          />
+          <input
+            type="datetime-local"
+            value={endAt}
+            onChange={(e) => {
+              setEndAt(e.target.value)
+              setPage(1)
+            }}
+            className="h-10 px-3 border rounded-md bg-background"
+          />
           <input
             type="text"
             value={search}
@@ -169,109 +240,17 @@ export default function History({ apiKey: _ }: HistoryProps) {
       ) : (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {generations.map((gen) => (
-            <div
+            <GenerationCard
               key={gen.id}
-              className="group relative rounded-lg overflow-hidden border bg-card hover:shadow-lg transition-shadow"
-            >
-              {/* 缩略图 */}
-              <div className="aspect-video bg-muted relative">
-                {gen.result_path ? (
-                  gen.type === 'video' ? (
-                    <video
-                      src={getStaticUrl(gen.result_path)}
-                      className="w-full h-full object-cover"
-                      muted
-                      onMouseEnter={(e) => (e.target as HTMLVideoElement).play()}
-                      onMouseLeave={(e) => {
-                        const video = e.target as HTMLVideoElement
-                        video.pause()
-                        video.currentTime = 0
-                      }}
-                    />
-                  ) : (
-                    <img
-                      src={getStaticUrl(gen.result_path)}
-                      alt=""
-                      className="w-full h-full object-cover"
-                    />
-                  )
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center">
-                    {gen.type === 'video' ? (
-                      <Video className="h-8 w-8 text-muted-foreground" />
-                    ) : (
-                      <Image className="h-8 w-8 text-muted-foreground" />
-                    )}
-                  </div>
-                )}
-
-                {/* 类型标签 */}
-                <div className="absolute top-2 left-2">
-                  <span
-                    className={cn(
-                      "text-xs px-2 py-0.5 rounded-full",
-                      gen.type === 'video'
-                        ? "bg-blue-500/80 text-white"
-                        : "bg-green-500/80 text-white"
-                    )}
-                  >
-                    {gen.type === 'video' ? '视频' : '图片'}
-                  </span>
-                </div>
-
-                {/* 状态标签 */}
-                {gen.status !== 'completed' && (
-                  <div className="absolute top-2 right-2">
-                    <span
-                      className={cn(
-                        "text-xs px-2 py-0.5 rounded-full",
-                        gen.status === 'processing'
-                          ? "bg-yellow-500/80 text-white"
-                          : "bg-red-500/80 text-white"
-                      )}
-                    >
-                      {gen.status === 'processing' ? '处理中' : '失败'}
-                    </span>
-                  </div>
-                )}
-
-                {/* 悬浮操作 */}
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    onClick={() => setSelectedGen(gen)}
-                    title="查看详情"
-                  >
-                    <Eye className="h-4 w-4" />
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    onClick={() => handleToggleFavorite(gen.id)}
-                    title="收藏"
-                  >
-                    <Star
-                      className={cn("h-4 w-4", gen.is_favorite && "fill-yellow-400 text-yellow-400")}
-                    />
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    size="icon"
-                    onClick={() => handleDelete(gen.id)}
-                    title="删除"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-
-              {/* 信息 */}
-              <div className="p-3">
-                <p className="text-sm line-clamp-2 mb-1">{gen.prompt.substring(0, 100)}...</p>
-                <p className="text-xs text-muted-foreground">{formatDate(gen.created_at)}</p>
-              </div>
-            </div>
+              gen={gen}
+              openMenuId={openMenuId}
+              setOpenMenuId={setOpenMenuId}
+              onPreview={setSelectedGen}
+              onToggleFavorite={handleToggleFavorite}
+              onDelete={handleDelete}
+              onDownload={handleSaveAs}
+              formatDate={formatDate}
+            />
           ))}
         </div>
       )}
@@ -301,127 +280,48 @@ export default function History({ apiKey: _ }: HistoryProps) {
         </div>
       )}
 
-      {/* 详情弹窗 */}
-      {selectedGen && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4" onClick={() => setSelectedGen(null)}>
-          <div className="bg-background rounded-lg max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
-            {/* 弹窗头部 */}
-            <div className="flex items-center justify-between p-4 border-b">
-              <div className="flex items-center gap-2">
-                {selectedGen.type === 'video' ? <Video className="h-5 w-5" /> : <Image className="h-5 w-5" />}
-                <h2 className="text-lg font-semibold">
-                  {selectedGen.type === 'video' ? '视频' : '图片'}生成详情
-                </h2>
-                <span className={cn(
-                  "text-xs px-2 py-0.5 rounded-full",
-                  selectedGen.status === 'completed' ? "bg-green-500/80 text-white" :
-                  selectedGen.status === 'processing' ? "bg-yellow-500/80 text-white" : "bg-red-500/80 text-white"
-                )}>
-                  {selectedGen.status === 'completed' ? '已完成' : selectedGen.status === 'processing' ? '处理中' : '失败'}
-                </span>
-              </div>
-              <Button variant="ghost" size="icon" onClick={() => setSelectedGen(null)}>
-                <X className="h-5 w-5" />
-              </Button>
-            </div>
+      <GenerationDetailModal
+        gen={selectedGen}
+        onClose={() => setSelectedGen(null)}
+        onDownload={handleSaveAs}
+      />
 
-            {/* 弹窗内容 */}
-            <div className="flex-1 overflow-y-auto p-4">
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                {/* 左侧：预览 */}
-                <div className="space-y-4">
-                  <div className="aspect-video bg-muted rounded-lg overflow-hidden">
-                    {selectedGen.result_path ? (
-                      selectedGen.type === 'video' ? (
-                        <video
-                          src={getStaticUrl(selectedGen.result_path)}
-                          className="w-full h-full object-contain"
-                          controls
-                          autoPlay
-                          loop
-                        />
-                      ) : (
-                        <img
-                          src={getStaticUrl(selectedGen.result_path)}
-                          alt=""
-                          className="w-full h-full object-contain"
-                        />
-                      )
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                        无预览
-                      </div>
-                    )}
-                  </div>
-                  {selectedGen.result_path && (
-                    <Button className="w-full" asChild>
-                      <a href={getStaticUrl(selectedGen.result_path)} download>
-                        <Download className="h-4 w-4 mr-2" />
-                        下载{selectedGen.type === 'video' ? '视频' : '图片'}
-                      </a>
-                    </Button>
-                  )}
-                </div>
+      {deleteTarget &&
+        createPortal(
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => (deleting ? null : setDeleteTarget(null))}>
+            <div className="w-full max-w-md rounded-lg border bg-background p-4" onClick={(e) => e.stopPropagation()}>
+              <div className="text-lg font-semibold">删除记录</div>
+              <div className="mt-2 text-sm text-muted-foreground">确定要删除这条记录吗？</div>
 
-                {/* 右侧：提示词详情 */}
-                <div className="space-y-4">
-                  <div className="text-sm text-muted-foreground">
-                    创建时间: {new Date(selectedGen.created_at).toLocaleString('zh-CN')}
-                  </div>
-                  
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">模型</label>
-                    <div className="p-3 bg-muted rounded-lg text-sm">
-                      {selectedGen.model || '未知'}
-                    </div>
-                  </div>
+              <label className="mt-4 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={deleteSourceFiles}
+                  onChange={(e) => setDeleteSourceFiles(e.target.checked)}
+                />
+                同时删除本地源文件（图片/视频/缩略图）
+              </label>
 
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">比例</label>
-                    <div className="p-3 bg-muted rounded-lg text-sm">
-                      {selectedGen.aspect_ratio || '1:1'}
-                    </div>
-                  </div>
-
-                  {selectedGen.system_context && (
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">系统上下文</label>
-                      <div className="p-3 bg-muted rounded-lg text-sm max-h-32 overflow-y-auto whitespace-pre-wrap">
-                        {selectedGen.system_context}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium">提示词 (Prompt)</label>
-                    <div className="p-3 bg-muted rounded-lg text-sm max-h-40 overflow-y-auto whitespace-pre-wrap">
-                      {selectedGen.prompt}
-                    </div>
-                  </div>
-
-                  {selectedGen.storyboard && (
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">故事板</label>
-                      <div className="p-3 bg-muted rounded-lg text-sm max-h-32 overflow-y-auto whitespace-pre-wrap">
-                        {selectedGen.storyboard}
-                      </div>
-                    </div>
-                  )}
-
-                  {selectedGen.negative_prompt && (
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">负面提示词</label>
-                      <div className="p-3 bg-muted rounded-lg text-sm max-h-24 overflow-y-auto whitespace-pre-wrap">
-                        {selectedGen.negative_prompt}
-                      </div>
-                    </div>
-                  )}
-                </div>
+              <div className="mt-5 flex justify-end gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setDeleteTarget(null)}
+                  disabled={deleting}
+                >
+                  取消
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={confirmDelete}
+                  disabled={deleting}
+                >
+                  {deleting ? '删除中...' : '确认删除'}
+                </Button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   )
 }
