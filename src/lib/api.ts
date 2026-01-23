@@ -70,7 +70,8 @@ export interface VideoGenParams {
   aspectRatio?: string
   duration?: number
   model?: string
-  imageData?: ArrayBuffer
+  firstFrameData?: ArrayBuffer
+  lastFrameData?: ArrayBuffer
 }
 
 export interface VideoResult {

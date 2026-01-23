@@ -586,10 +586,14 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
     addLog('🚀 正在提交任务...')
 
     try {
-      // 读取参考图片
-      let imageData: ArrayBuffer | undefined
+      // 读取首帧和尾帧
+      let firstFrameData: ArrayBuffer | undefined
+      let lastFrameData: ArrayBuffer | undefined
       if (refImage1) {
-        imageData = await refImage1.arrayBuffer()
+        firstFrameData = await refImage1.arrayBuffer()
+      }
+      if (refImage2) {
+        lastFrameData = await refImage2.arrayBuffer()
       }
 
       const result = await api.generateVideo({
@@ -600,7 +604,8 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
         negativePrompt,
         aspectRatio,
         model,
-        imageData,
+        firstFrameData,
+        lastFrameData,
       })
 
       // If user already switched tabs during submission, don't contaminate current UI.
@@ -973,11 +978,14 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
 
           {/* 参考图片 */}
           <div className="space-y-2">
-            <label className="text-sm font-medium">参考图片</label>
+            <label className="text-sm font-medium">参考图片（首帧/尾帧）</label>
+            <div className="text-xs text-muted-foreground mb-2">
+              veo3.1/veo3.1-pro 支持上传首帧和尾帧 | veo3.1-components 支持上传多张参考图
+            </div>
             <div className="grid grid-cols-2 gap-4">
               {[
-                { preview: refPreview1, setImage: setRefImage1, setPreview: setRefPreview1, label: '参考图 1' },
-                { preview: refPreview2, setImage: setRefImage2, setPreview: setRefPreview2, label: '参考图 2' },
+                { preview: refPreview1, setImage: setRefImage1, setPreview: setRefPreview1, label: '首帧 (First Frame)' },
+                { preview: refPreview2, setImage: setRefImage2, setPreview: setRefPreview2, label: '尾帧 (Last Frame)' },
               ].map((item, idx) => (
                 <div key={idx} className="relative">
                   <input

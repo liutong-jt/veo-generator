@@ -361,7 +361,8 @@ export async function generateVideo(params: {
   aspectRatio?: string
   duration?: number
   model?: string
-  imageData?: ArrayBuffer
+  firstFrameData?: ArrayBuffer
+  lastFrameData?: ArrayBuffer
 }): Promise<{
   id: string
   taskId: string
@@ -395,12 +396,21 @@ export async function generateVideo(params: {
       .join('\n\n')
 
     const files: Array<{ name: string; filename: string; contentType?: string; data: Buffer }> = []
-    if (params.imageData) {
+    // 支持首帧和尾帧（veo3.1/veo3.1-pro）或多张参考图（veo3.1-components）
+    if (params.firstFrameData) {
       files.push({
         name: 'input_reference',
-        filename: 'input_reference.png',
+        filename: 'first_frame.png',
         contentType: 'image/png',
-        data: Buffer.from(params.imageData),
+        data: Buffer.from(params.firstFrameData),
+      })
+    }
+    if (params.lastFrameData) {
+      files.push({
+        name: 'input_reference',
+        filename: 'last_frame.png',
+        contentType: 'image/png',
+        data: Buffer.from(params.lastFrameData),
       })
     }
 
