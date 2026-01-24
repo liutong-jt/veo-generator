@@ -215,11 +215,13 @@ export default function Tasks({ apiKey }: TasksProps) {
               </div>
 
               {g.result_path && (
-                g.type === 'video' ? (
-                  <video src={getStaticUrl(g.result_path)} className="w-full rounded-md bg-black" muted controls />
-                ) : (
-                  <img src={getStaticUrl(g.result_path)} className="w-full rounded-md bg-black" alt="" />
-                )
+                <div className="w-full aspect-video bg-black rounded-md overflow-hidden">
+                  {g.type === 'video' ? (
+                    <video src={getStaticUrl(g.result_path)} className="w-full h-full object-contain" muted controls />
+                  ) : (
+                    <img src={getStaticUrl(g.result_path)} className="w-full h-full object-contain" alt="" />
+                  )}
+                </div>
               )}
             </div>
           ))}
