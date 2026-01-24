@@ -28,6 +28,8 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
   const [templateMode, setTemplateMode] = useState<'builtin' | 'user'>('builtin')
   const [templateSearch, setTemplateSearch] = useState('')
   const [hydrated, setHydrated] = useState(false)
+  const [showSaveTemplateDialog, setShowSaveTemplateDialog] = useState(false)
+  const [newTemplateName, setNewTemplateName] = useState('')
 
   const [tabs, setTabs] = useState<Array<{ id: string; title: string; createdAt: number; titleAuto?: boolean; status?: string; progress?: number; taskId?: string }>>([])
   const [activeTabId, setActiveTabId] = useState<string>('')
@@ -336,14 +338,26 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
     }
   }
 
-  const handleSaveAsTemplate = async () => {
-    const name = prompt('请输入模板名称')
-    if (!name) return
-    if (!name.trim()) return
+  const handleSaveAsTemplate = () => {
+    setNewTemplateName('')
+    setShowSaveTemplateDialog(true)
+  }
+
+  const handleConfirmSaveTemplate = async () => {
+    const name = newTemplateName.trim()
+    if (!name) {
+      toast({
+        title: '请输入模板名称',
+        variant: 'destructive',
+      })
+      return
+    }
+
+    setShowSaveTemplateDialog(false)
 
     try {
       const res = await api.createTemplate({
-        name: name.trim(),
+        name: name,
         system_context: systemContext,
         storyboard,
         negative_prompt: negativePrompt,
@@ -355,6 +369,7 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
       })
 
       await loadTemplates()
+      setTemplateMode('user')
       setSelectedTemplate(String(res.id))
     } catch (error: any) {
       toast({
@@ -1137,6 +1152,48 @@ export default function VideoGenerator({ apiKey }: VideoGeneratorProps) {
           </div>
         </div>
       </div>
+
+      {/* 保存模板对话框 */}
+      {showSaveTemplateDialog && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
+          <div className="bg-background rounded-lg p-6 w-96 shadow-lg">
+            <h3 className="text-lg font-semibold mb-4">保存为模板</h3>
+            <div className="space-y-4">
+              <div>
+                <label className="text-sm font-medium mb-2 block">模板名称</label>
+                <input
+                  type="text"
+                  value={newTemplateName}
+                  onChange={(e) => setNewTemplateName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleConfirmSaveTemplate()
+                    } else if (e.key === 'Escape') {
+                      setShowSaveTemplateDialog(false)
+                    }
+                  }}
+                  placeholder="请输入模板名称"
+                  className="w-full px-3 py-2 border rounded-md"
+                  autoFocus
+                />
+              </div>
+              <div className="flex gap-2 justify-end">
+                <Button
+                  variant="outline"
+                  onClick={() => setShowSaveTemplateDialog(false)}
+                >
+                  取消
+                </Button>
+                <Button
+                  onClick={handleConfirmSaveTemplate}
+                >
+                  保存
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
