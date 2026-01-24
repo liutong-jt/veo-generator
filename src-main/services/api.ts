@@ -274,13 +274,25 @@ export async function generateImage(params: {
   })
   
   try {
+    // 准备参考图片（如果有）
+    let imageBase64: string | undefined
+    if (params.referenceImage) {
+      const buffer = Buffer.from(params.referenceImage)
+      imageBase64 = buffer.toString('base64')
+    }
+
     // 调用 API
-    const payload = {
+    const payload: any = {
       model: selectedModel,
       prompt: params.prompt,
       n: Math.min(params.numImages || 1, 10),
       size: size,
       response_format: 'url',
+    }
+    
+    // 添加参考图片（支持单图和多图，这里使用单图格式）
+    if (imageBase64) {
+      payload.image = `data:image/png;base64,${imageBase64}`
     }
     
     const result = await makeRequest('/images/generations', {

@@ -816,6 +816,9 @@ export default function ImageGenerator({ apiKey }: ImageGeneratorProps) {
           {/* 参考图片 */}
           <div className="space-y-2">
             <label className="text-sm font-medium">参考图片 (可选)</label>
+            <div className="text-xs text-muted-foreground mb-2">
+              上传参考图后，AI 会基于该图片进行创作和变化
+            </div>
             <input
               type="file"
               accept="image/*"
